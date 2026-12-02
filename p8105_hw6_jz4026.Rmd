@@ -1,0 +1,108 @@
+---
+title: "P8105 Homework 6"
+author: "Jinghao Zhang"
+output: github_document
+---
+
+```{r setup, include=FALSE}
+library(tidyverse)
+library(broom)
+library(modelr)
+library(p8105.datasets)
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE
+)
+
+set.seed(1)
+```
+
+# Problem 1
+```{r}
+homicide_df =
+  read_csv("data/homicide-data.csv") |>
+  mutate(
+    city_state = str_c(city, state, sep = ", "),
+    resolved = as.numeric(disposition == "Closed by arrest"),
+    victim_age = as.numeric(victim_age)
+  ) |>
+  filter(
+    !city_state %in% c(
+      "Dallas, TX", "Phoenix, AZ",
+      "Kansas City, MO", "Tulsa, AL"
+    ),
+    victim_race %in% c("White", "Black"),
+    victim_sex %in% c("Female", "Male")
+  ) |>
+  drop_na(victim_age, resolved) |>
+  mutate(
+    victim_sex = factor(victim_sex, levels = c("Female", "Male"))
+  )
+```
+
+```{r}
+baltimore_fit =
+  homicide_df |>
+  filter(city_state == "Baltimore, MD") |>
+  glm(
+    resolved ~ victim_age + victim_sex + victim_race,
+    data = _,
+    family = binomial()
+  )
+
+baltimore_fit |>
+  broom::tidy(conf.int = TRUE, exponentiate = TRUE) |>
+  filter(term == "victim_sexMale") |>
+  select(term, estimate, conf.low, conf.high) |>
+  knitr::kable(digits = 3)
+```
+
+```{r}
+city_results =
+  homicide_df |>
+  group_by(city_state) |>
+  nest() |>
+  mutate(
+    fit = map(
+      data,
+      \(x) glm(
+        resolved ~ victim_age + victim_sex + victim_race,
+        data = x,
+        family = binomial()
+      )
+    ),
+    results = map(
+      fit,
+      \(x) broom::tidy(x, conf.int = TRUE, exponentiate = TRUE)
+    )
+  ) |>
+  select(city_state, results) |>
+  unnest(results) |>
+  filter(term == "victim_sexMale") |>
+  select(city_state, estimate, conf.low, conf.high)
+```
+
+```{r, fig.width=8, fig.height=10}
+city_results |>
+  ungroup() |>
+  mutate(city_state = fct_reorder(city_state, estimate)) |>
+  ggplot(aes(x = estimate, y = city_state)) +
+  geom_point() +
+  geom_errorbar(
+    aes(xmin = conf.low, xmax = conf.high),
+    width = 0.2,
+    orientation = "y"
+  ) +
+  geom_vline(xintercept = 1, linetype = "dashed") +
+  labs(
+    title = "Adjusted Odds Ratios for Homicide Resolution by City",
+    x = "Adjusted Odds Ratio (Male vs. Female)",
+    y = "City"
+  ) +
+  theme_minimal()
+```
+
+The OR of most cities are below 1. This implies that after adjusting for age and race, homicides of male victims are generally less likely to be solved compared to those of female victims. Albuquerque has the highest OR and New York has the lowest OR.
+
